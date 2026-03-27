@@ -4,21 +4,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
 	"github.com/avast/retry-go/v4"
 	"gopkg.in/yaml.v3"
 )
-
-// InfluxConfig is the config for the VictoriaMetrics connection, via the influxdb client.
-type InfluxConfig struct {
-	Host      string `yaml:"host"`
-	AuthToken string `yaml:"auth_token"`
-	Org       string `yaml:"org"`
-	Database  string `yaml:"database"`
-	Insecure  bool   `yaml:"insecure"`
-}
 
 // SmartHubConfig is the config for SmartHub.
 // Account is your account number, available on your bill.
@@ -36,7 +28,6 @@ type SmartHubConfig struct {
 type Config struct {
 	ExtractDays int            `yaml:"extract_days"`
 	SmartHub    SmartHubConfig `yaml:"smarthub"`
-	InfluxDB    InfluxConfig   `yaml:"influxdb"`
 }
 
 var debug bool
@@ -47,6 +38,7 @@ func Main() error {
 	startFlag := flag.String("start", "", "Start date of period to extract from electric co.")
 	endFlag := flag.String("end", "", "End date of period to extract from electric co.")
 	debugFlag := flag.Bool("debug", false, "Enable to print out verbose debugging logs.")
+	outputFlag := flag.String("output", "", "Output CSV file path (default: stdout)")
 	flag.Parse()
 
 	debug = *debugFlag
@@ -119,11 +111,24 @@ func Main() error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("Writing data to database...")
-	err = WriteMetrics(usage, config.InfluxDB)
+	var out io.Writer
+	if *outputFlag == "" {
+		out = os.Stdout
+	} else {
+		f, err := os.Create(*outputFlag)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		out = f
+		fmt.Fprintf(os.Stderr, "Writing data to %s...\n", *outputFlag)
+	}
+	err = WriteCSV(usage, out)
 	if err != nil {
 		return err
 	}
-	fmt.Println("Done")
+	if *outputFlag != "" {
+		fmt.Fprintln(os.Stderr, "Done")
+	}
 	return nil
 }
